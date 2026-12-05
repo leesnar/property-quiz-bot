@@ -1,0 +1,987 @@
+{
+  "name": "Property Quiz Bot",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        -336,
+        16
+      ],
+      "id": "2bba8c76-6103-4e9c-82d6-0a633750bf36",
+      "name": "Telegram Trigger",
+      "webhookId": "4b32fc87-485d-44c7-856b-3e99f6c821cc",
+      "credentials": {
+        "telegramApi": {
+          "id": "5anI14M9GXpooEgm",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "Ppxhf7gDs7I946LG",
+          "mode": "list",
+          "cachedResultName": "quiz_sessions",
+          "cachedResultUrl": "/projects/OJCD71xENelaY6Vr/datatables/Ppxhf7gDs7I946LG"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "chat_id",
+              "keyValue": "={{ String($json.message.chat.id) }}"
+            }
+          ]
+        },
+        "limit": 1
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        -160,
+        16
+      ],
+      "id": "1097c863-df5a-4b04-90bd-4521fe46f84c",
+      "name": "Get row(s)",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const session = $input.first()?.json || {};\nconst message = $('Telegram Trigger').first().json.message || {};\n\nconst chatId = String(message.chat?.id || '');\n\nconst text = typeof message.text === 'string'\n  ? message.text.trim()\n  : '';\n\nconst lower = text.toLowerCase();\nconst waiting = session.state === 'waiting_for_answers';\n\nlet route = '';\nlet topic = '';\nlet answers = [];\nlet replyText = '';\n\nif (!chatId) {\n  throw new Error('Chat ID tidak ditemukan.');\n}\n\n// Menerima tepat tiga format:\n// A,B,C,D,A  |  A B C D A  |  ABCDA\nfunction parseAnswers(value) {\n  const input = value.trim().toUpperCase();\n\n  if (/^[A-D](?:\\s*,\\s*[A-D]){4}$/.test(input)) {\n    return input.split(',').map((part) => part.trim());\n  }\n\n  if (/^[A-D](?:\\s+[A-D]){4}$/.test(input)) {\n    return input.split(/\\s+/);\n  }\n\n  if (/^[A-D]{5}$/.test(input)) {\n    return input.split('');\n  }\n\n  return null;\n}\n\nconst parsedAnswers = parseAnswers(text);\n\nconst isStartOrHelp =\n  !text || /^\\/(start|help)(?:@\\w+)?$/i.test(text);\n\nconst isStop =\n  /^(sudah cukup|cukup|stop)$/i.test(text) ||\n  /^\\/(stop|batal)(?:@\\w+)?$/i.test(text);\n\nconst isAgain = /^(lagi|mau lagi)$/i.test(text);\n\nconst isQuizCommand = /^\\/kuis(?:@\\w+)?(?:\\s|$)/i.test(text);\n\nif (isStop) {\n  if (waiting) {\n    route = 'stop';\n    replyText =\n      '✅ Kuis yang belum dijawab sudah dihentikan.\\n\\n' +\n      'Kalau ingin mulai lagi, kirim topik properti atau /kuis diikuti topiknya.';\n  } else {\n    route = 'help';\n    replyText =\n      'Tidak ada kuis aktif. Terima kasih sudah bermain! 👋\\n\\n' +\n      'Kalau ingin mulai lagi, kirim topik properti.';\n  }\n\n} else if (isAgain) {\n  route = 'help';\n\n  replyText = waiting\n    ? 'Kamu masih punya kuis yang belum dijawab.\\n\\n' +\n      'Kirim jawabanmu atau ketik /batal untuk menghentikannya.'\n    : 'Siap! Kirim topik properti untuk kuis berikutnya.\\n\\n' +\n      'Contoh: /kuis Tugas agen properti di Indonesia';\n\n} else if (isStartOrHelp) {\n  route = 'help';\n\n  replyText = waiting\n    ? '👋 Selamat datang kembali!\\n\\n' +\n      'Kamu masih punya kuis yang belum dijawab.\\n' +\n      'Kirim 5 jawaban, misalnya A,B,C,D,A atau ABCDA.\\n' +\n      'Ketik /batal jika ingin menghentikan kuis.'\n\n    : '👋 Selamat datang di Quiz Properti!\\n\\n' +\n      'Bot ini membantu kamu belajar tentang industri properti melalui kuis.\\n\\n' +\n      '📌 Cara menggunakan:\\n' +\n      '1. Kirim topik properti yang ingin dipelajari.\\n' +\n      '2. Bot akan menyusun 5 soal pilihan ganda.\\n' +\n      '3. Kirim 5 jawaban A–D. Contoh: A,B,C,D,A atau ABCDA.\\n' +\n      '4. Bot akan mengirim skor, penjelasan, dan sumber.\\n\\n' +\n      'Contoh topik:\\n' +\n      '• Tugas agen properti di Indonesia\\n' +\n      '• Sertifikat tanah di Indonesia\\n' +\n      '• Property Market updates in Jakarta\\n\\n' +\n      'Perintah:\\n' +\n      '/kuis diikuti topik — mulai kuis\\n' +\n      '/batal — hentikan kuis aktif\\n' +\n      '/help — tampilkan panduan\\n\\n' +\n      'Yuk, kirim topik pertamamu! 🏠';\n\n} else if (isQuizCommand) {\n  const requestedTopic = text\n    .replace(/^\\/kuis(?:@\\w+)?\\s*/i, '')\n    .trim();\n\n  if (waiting) {\n    route = 'help';\n    replyText =\n      'Kamu masih punya kuis yang belum dijawab.\\n\\n' +\n      'Selesaikan dulu atau ketik /batal sebelum membuat kuis baru.';\n\n  } else if (!requestedTopic) {\n    route = 'help';\n    replyText =\n      'Tulis topik setelah /kuis.\\n' +\n      'Contoh: /kuis Tugas agen properti';\n\n  } else if (requestedTopic.length > 150) {\n    route = 'help';\n    replyText = 'Topik terlalu panjang. Gunakan maksimal 150 karakter.';\n\n  } else {\n    route = 'new_quiz';\n    topic = requestedTopic;\n  }\n\n} else if (waiting) {\n  if (parsedAnswers) {\n    route = 'answer';\n    answers = parsedAnswers;\n  } else {\n    route = 'help';\n    replyText =\n      '⚠️ Format jawaban belum tepat.\\n\\n' +\n      'Kirim 5 huruf A–D, contohnya:\\n' +\n      'A,B,C,D,A\\nA B C D A\\nABCDA\\n\\n' +\n      'Ketik /batal jika ingin menghentikan kuis.';\n  }\n\n} else if (parsedAnswers) {\n  route = 'help';\n  replyText =\n    'Tidak ada kuis aktif yang menunggu jawaban.\\n\\n' +\n    'Kirim topik properti atau /kuis diikuti topik untuk memulai.';\n\n} else if (text.length > 150) {\n  route = 'help';\n  replyText = 'Topik terlalu panjang. Gunakan maksimal 150 karakter.';\n\n} else {\n  route = 'new_quiz';\n  topic = text;\n}\n\nreturn [\n  {\n    json: {\n      chat_id: chatId,\n      route,\n      topic,\n      answers,\n      quiz_json: session.quiz_json || '',\n      reply_text: replyText\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        16
+      ],
+      "id": "2be5ad16-17f3-4c77-8fcf-6f0ee7a3741d",
+      "name": "Tentukan Rute"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "new_quiz",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "2b6c947a-01c9-4efe-aadc-7fb6c7529027"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "new_quiz"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "0ea053e7-b47c-45c8-bf78-52ccf7464757",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "answer",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "answer"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "540c6396-5848-4cdd-a89f-b99718cb20d9",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "help",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "help"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 4
+                },
+                "conditions": [
+                  {
+                    "id": "f6e4c005-967a-4659-9c6d-3aaf1dcc2c71",
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "stop",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "stop"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        160,
+        -16
+      ],
+      "id": "c8de51e5-8cba-482b-b53c-cad4886e7791",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\n\nlet quiz;\n\ntry {\n  quiz = JSON.parse(data.quiz_json);\n} catch {\n  throw new Error('Data kuis tersimpan tidak bisa dibaca.');\n}\n\nif (!Array.isArray(quiz.questions) || quiz.questions.length !== 5) {\n  throw new Error('Kuis tersimpan harus memiliki 5 soal.');\n}\n\nif (\n  !Array.isArray(data.answers) ||\n  data.answers.length !== 5 ||\n  !data.answers.every((answer) => ['A', 'B', 'C', 'D'].includes(answer))\n) {\n  throw new Error('Jawaban pengguna harus berjumlah 5 huruf A–D.');\n}\n\nconst availableSources = Array.isArray(quiz.sources)\n  ? quiz.sources\n  : [];\n\nconst usedSources = [];\nconst sourceNumberByUrl = new Map();\n\nlet score = 0;\nlet resultText = `📊 Hasil kuis: ${quiz.topic || 'Properti'}\\n\\n`;\n\nquiz.questions.forEach((question, index) => {\n  if (!question || !['A', 'B', 'C', 'D'].includes(question.answer)) {\n    throw new Error(`Kunci soal ${index + 1} tidak valid.`);\n  }\n\n  const userAnswer = data.answers[index];\n  const correctAnswer = question.answer;\n  const correct = userAnswer === correctAnswer;\n\n  if (correct) {\n    score++;\n  }\n\n  const explanation = String(question.explanation || '')\n    .slice(0, 220);\n\n  const source = availableSources.find(\n    (item) => item && item.id === question.source_id\n  );\n\n  let reference = '';\n\n  if (\n    source &&\n    typeof source.url === 'string' &&\n    source.url.trim()\n  ) {\n    const url = source.url.trim();\n\n    if (!sourceNumberByUrl.has(url)) {\n      const sourceNumber = usedSources.length + 1;\n\n      sourceNumberByUrl.set(url, sourceNumber);\n\n      usedSources.push({\n        number: sourceNumber,\n        title: String(source.title || 'Sumber'),\n        url\n      });\n    }\n\n    reference = ` [Sumber ${sourceNumberByUrl.get(url)}]`;\n  } else {\n    reference = ' [Sumber tidak tersedia]';\n  }\n\n  resultText += `${index + 1}. ${correct ? '✅ Benar' : '❌ Salah'}\\n`;\n  resultText += `Jawabanmu: ${userAnswer} | Kunci: ${correctAnswer}\\n`;\n  resultText += `Penjelasan: ${explanation}${reference}\\n\\n`;\n});\n\nresultText += `🎯 Skor akhir: ${score}/5\\n\\n`;\nresultText +=\n  'Mau lanjut? Ketik \"Lagi\" untuk memilih topik baru, ' +\n  'atau \"Sudah cukup\" untuk selesai.';\n\nlet sourcesText = '📚 Sumber yang digunakan:\\n\\n';\n\nif (usedSources.length === 0) {\n  sourcesText += 'Sumber tidak tersedia untuk kuis ini.';\n} else {\n  usedSources.forEach((source) => {\n    sourcesText +=\n      `[Sumber ${source.number}] ${source.title}\\n` +\n      `${source.url}\\n\\n`;\n  });\n}\n\n// Batas konservatif: jangan potong pesan atau URL secara sembarangan.\nif (resultText.length > 3500) {\n  throw new Error('Pesan hasil terlalu panjang untuk dikirim.');\n}\n\nif (sourcesText.length > 3500) {\n  throw new Error('Daftar sumber terlalu panjang untuk dikirim.');\n}\n\nreturn [\n  {\n    json: {\n      chat_id: data.chat_id,\n      topic: quiz.topic || 'Kuis properti',\n      score,\n      completed_at: new Date().toISOString(),\n      result_text: resultText,\n      sources_text: sourcesText\n    }\n  }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        368,
+        0
+      ],
+      "id": "0665e382-572b-459f-8fed-78a60b469ead",
+      "name": "Nilai Jawaban",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "Ppxhf7gDs7I946LG",
+          "mode": "list",
+          "cachedResultName": "quiz_sessions",
+          "cachedResultUrl": "/projects/OJCD71xENelaY6Vr/datatables/Ppxhf7gDs7I946LG"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "chat_id",
+              "keyValue": "={{ $('Nilai Jawaban').first().json.chat_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "state": "completed"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "quiz_json",
+              "displayName": "quiz_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "state",
+              "displayName": "state",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1024,
+        -48
+      ],
+      "id": "429fb944-2b12-4339-a718-c09fc7fc7011",
+      "name": "Update row(s)"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Jalankan Generator').first().json.chat_id }}",
+        "text": "={{ $('Jalankan Generator').first().json.question_message }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1024,
+        -352
+      ],
+      "id": "e3c553bb-413c-49ea-835b-d8b437286ad0",
+      "name": "Kirim Soal",
+      "webhookId": "6aeabbec-735a-4bf5-b450-6c948cd8e3a3",
+      "credentials": {
+        "telegramApi": {
+          "id": "5anI14M9GXpooEgm",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.result_text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        592,
+        -48
+      ],
+      "id": "4236905a-cee2-4154-85c0-b9f567539f51",
+      "name": "Kirim Hasil",
+      "webhookId": "1fd805f1-93b9-4295-9ddd-05b158de5eef",
+      "credentials": {
+        "telegramApi": {
+          "id": "5anI14M9GXpooEgm",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "77a4Lz9PpwhnGTOB",
+          "mode": "list",
+          "cachedResultName": "quiz_history",
+          "cachedResultUrl": "/projects/OJCD71xENelaY6Vr/datatables/77a4Lz9PpwhnGTOB"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chat_id": "={{ $('Nilai Jawaban').first().json.chat_id }}",
+            "topic": "={{ $('Nilai Jawaban').first().json.topic }}",
+            "score": "={{ $('Nilai Jawaban').first().json.score }}",
+            "completed_at": "={{ $('Nilai Jawaban').first().json.completed_at }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "topic",
+              "displayName": "topic",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "score",
+              "displayName": "score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "completed_at",
+              "displayName": "completed_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1232,
+        -48
+      ],
+      "id": "d0a76ce4-4ef7-43ab-b492-b4e56ad8cef5",
+      "name": "Simpan Riwayat"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.reply_text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        368,
+        208
+      ],
+      "id": "93ff7a39-7c93-4011-8f38-ebded5b502b2",
+      "name": "Kirim Petunjuk",
+      "webhookId": "401d6119-1d30-4c8c-ab73-75a036a8b8d8",
+      "credentials": {
+        "telegramApi": {
+          "id": "5anI14M9GXpooEgm",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Tentukan Rute').first().json.chat_id }}",
+        "text": "Maaf, kuis belum bisa dibuat. Sumber mungkin belum cukup atau layanan sedang mengalami kendala. Coba topik yang lebih spesifik atau coba lagi nanti.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        816,
+        -208
+      ],
+      "id": "7a77a985-ab79-493e-8595-6ffd8a4fb68e",
+      "name": "Kirim Pesan Error",
+      "webhookId": "429dcf74-d0da-44f1-a9e4-69e6e7710cc7",
+      "credentials": {
+        "telegramApi": {
+          "id": "5anI14M9GXpooEgm",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "value": "Ppxhf7gDs7I946LG",
+          "mode": "list",
+          "cachedResultName": "quiz_sessions",
+          "cachedResultUrl": "/projects/OJCD71xENelaY6Vr/datatables/Ppxhf7gDs7I946LG"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "chat_id",
+              "keyValue": "={{ $json.chat_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "chat_id": "={{ $json.chat_id }}",
+            "quiz_json": "={{ $json.quiz_json }}",
+            "state": "waiting_for_answers"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "quiz_json",
+              "displayName": "quiz_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "state",
+              "displayName": "state",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "dryRun": false
+        }
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        816,
+        -352
+      ],
+      "id": "62a93f24-9ec2-4424-a9be-b304bdd418e2",
+      "name": "Simpan Soal"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "CI8Nd9VnRFgtASCw",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/CI8Nd9VnRFgtASCw",
+          "cachedResultName": "Quiz Generator - Research"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "topic": "={{ $('Tentukan Rute').first().json.topic }}",
+            "chat_id": "={{ $('Tentukan Rute').first().json.chat_id }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "topic",
+              "displayName": "topic",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        592,
+        -272
+      ],
+      "id": "a6364270-2603-4439-96c6-68fdfc67c579",
+      "name": "Jalankan Generator",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "value": "Ppxhf7gDs7I946LG",
+          "mode": "list",
+          "cachedResultName": "quiz_sessions",
+          "cachedResultUrl": "/projects/OJCD71xENelaY6Vr/datatables/Ppxhf7gDs7I946LG"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "chat_id",
+              "keyValue": "={{ $json.chat_id }}"
+            },
+            {
+              "keyName": "state",
+              "keyValue": "waiting_for_answers"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "state": "cancelled"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "chat_id",
+              "displayName": "chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "quiz_json",
+              "displayName": "quiz_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "state",
+              "displayName": "state",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "dryRun": false
+        }
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        368,
+        400
+      ],
+      "id": "68445b93-2668-4499-a7d9-e95c3cef406d",
+      "name": "Batalkan Sesi"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Tentukan Rute').first().json.chat_id }}",
+        "text": "={{ $('Tentukan Rute').first().json.reply_text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        592,
+        400
+      ],
+      "id": "1579946b-2503-45d4-8201-f247f5909d21",
+      "name": "Kirim Konfirmasi Stop",
+      "webhookId": "2a38b489-651c-4c04-8fbd-16acc12b8e0e",
+      "credentials": {
+        "telegramApi": {
+          "id": "5anI14M9GXpooEgm",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Tentukan Rute').first().json.chat_id }}",
+        "text": "⏳ Sedang mencari sumber dan menyusun kuis. Mohon tunggu sebentar.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        368,
+        -272
+      ],
+      "id": "b4ac7e99-ad25-4cae-b491-3b0e94bd05c5",
+      "name": "Kirim Status Loading",
+      "webhookId": "1c80f356-ead6-42d2-b853-7e6df935cd83",
+      "credentials": {
+        "telegramApi": {
+          "id": "5anI14M9GXpooEgm",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Nilai Jawaban').first().json.chat_id }}",
+        "text": "={{ $('Nilai Jawaban').first().json.sources_text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        816,
+        -48
+      ],
+      "id": "08541e25-d022-4acf-a8a6-d2e005a68cf6",
+      "name": "Kirim Sumber",
+      "webhookId": "d2241b9e-27a0-4e9a-8af6-f745573a9d59",
+      "credentials": {
+        "telegramApi": {
+          "id": "5anI14M9GXpooEgm",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Tentukan Rute').first().json.chat_id }}",
+        "text": "Maaf, jawaban belum bisa dinilai karena data kuis bermasalah. Ketik /stop untuk menghentikan sesi ini, lalu mulai kuis baru.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        592,
+        96
+      ],
+      "id": "11f5ded0-f16c-4396-a574-24c4c55a4043",
+      "name": "Kirim Error",
+      "webhookId": "70d2489c-a6f9-4d4a-ab88-0cb8da3dda59",
+      "credentials": {
+        "telegramApi": {
+          "id": "5anI14M9GXpooEgm",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## 1. Terima pesan dan periksa sesi\n\nTelegram Trigger menerima pesan pengguna.\nGet row(s) mencari sesi berdasarkan chat_id.\nTentukan Rute menentukan apakah pesan adalah topik, jawaban, atau permintaan bantuan.",
+        "height": 192,
+        "width": 320
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -352,
+        -208
+      ],
+      "id": "2e68300d-ae72-44da-85c9-f16afffee5ad",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "## 2. Buat kuis baru\n\nBot memberi pesan bahwa kuis sedang diproses.\nJalankan Generator memanggil Workflow 2 untuk mencari sumber dan membuat soal.\nSimpan Soal menyimpan kuis dan kunci; Kirim Soal hanya mengirim pertanyaan dan opsi.",
+        "height": 192,
+        "width": 320
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        368,
+        -496
+      ],
+      "id": "9878e893-1be8-4d6f-ad6a-03e493f93cbe",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "## 3. Nilai jawaban\n\nNilai Jawaban membandingkan 5 jawaban dengan kunci tersimpan.\nBot mengirim skor, penjelasan, dan sumber.\nStatus sesi diperbarui dan hasil disimpan di quiz_history.",
+        "width": 320
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        784,
+        128
+      ],
+      "id": "1e80ea29-ff52-47d8-9e9b-53bb766c0423",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "## 4. Bantuan dan penanganan error\n\nPesan bantuan menjelaskan cara menggunakan bot.\nJika generator gagal, bot mengirim pesan error tanpa menampilkan detail teknis kepada pengguna.",
+        "height": 192,
+        "width": 336
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        368,
+        560
+      ],
+      "id": "97e5f305-8425-42f2-aab9-7fc54299da0e",
+      "name": "Sticky Note3"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get row(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s)": {
+      "main": [
+        [
+          {
+            "node": "Tentukan Rute",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tentukan Rute": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "Kirim Status Loading",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Nilai Jawaban",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kirim Petunjuk",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Batalkan Sesi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Nilai Jawaban": {
+      "main": [
+        [
+          {
+            "node": "Kirim Hasil",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kirim Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kirim Soal": {
+      "main": [
+        []
+      ]
+    },
+    "Kirim Hasil": {
+      "main": [
+        [
+          {
+            "node": "Kirim Sumber",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update row(s)": {
+      "main": [
+        [
+          {
+            "node": "Simpan Riwayat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simpan Soal": {
+      "main": [
+        [
+          {
+            "node": "Kirim Soal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jalankan Generator": {
+      "main": [
+        [
+          {
+            "node": "Simpan Soal",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kirim Pesan Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Batalkan Sesi": {
+      "main": [
+        [
+          {
+            "node": "Kirim Konfirmasi Stop",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kirim Status Loading": {
+      "main": [
+        [
+          {
+            "node": "Jalankan Generator",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kirim Sumber": {
+      "main": [
+        [
+          {
+            "node": "Update row(s)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "7745dd76-9a7d-4b76-b30a-ac4b430cfa51",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "15ff2b4ef8a0cb21a6db3962dec4f920b6bfe0d4ff7ed6cd6a10df8782caadf0"
+  },
+  "nodeGroups": [],
+  "id": "ygXyAzKJUO9M2H8l",
+  "tags": []
+}
